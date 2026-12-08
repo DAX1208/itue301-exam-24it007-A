@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 
 export default function LoginPage() {
@@ -8,25 +9,38 @@ export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [phone, setPhone] = useState('');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [info, setInfo] = useState('');
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
     setError('');
-    if (!email || !password || (isRegister && !name)) {
-      setError('Please fill in all required fields.');
-      return;
+    setInfo('');
+    setLoading(true);
+    try {
+      if (isRegister) {
+        await api.post('/auth/register', { name, email, password, phone });
+        setInfo('Account created. Signing you in...');
+      }
+      const res = await api.post('/auth/login', { email, password });
+      const { customer, token } = res.data;
+      login(customer, token);
+      navigate(customer.role === 'agent' ? '/agent' : '/my-parcels');
+    } catch (err) {
+      setError(err.response?.data?.message || 'Authentication failed. Please try again.');
+    } finally {
+      setLoading(false);
     }
-    login({ name: name || email.split('@')[0], email, role: 'customer' }, 'demo-token');
-    navigate('/my-parcels');
   }
 
   return (
     <div className="page-container auth-container">
       <h2>{isRegister ? 'Create Customer Account' : 'Sign In to SwiftParcel'}</h2>
       {error && <p className="error-msg">{error}</p>}
+      {info && <p className="success-msg">{info}</p>}
       <form onSubmit={handleSubmit} className="form-card">
         {isRegister && (
           <>
@@ -48,13 +62,20 @@ export default function LoginPage() {
           Password
           <input type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </label>
-        <button type="submit" className="btn-primary">
-          {isRegister ? 'Register' : 'Login'}
+        <button type="submit" className="btn-primary" disabled={loading}>
+          {loading ? 'Please wait...' : isRegister ? 'Register' : 'Login'}
         </button>
       </form>
       <p className="toggle-auth">
         {isRegister ? 'Already have an account?' : 'New to SwiftParcel?'}{' '}
-        <button type="button" className="btn-link" onClick={() => setIsRegister((v) => !v)}>
+        <button
+          type="button"
+          className="btn-link"
+          onClick={() => {
+            setIsRegister((v) => !v);
+            setError('');
+          }}
+        >
           {isRegister ? 'Login' : 'Register'}
         </button>
       </p>

@@ -1,16 +1,42 @@
-import { useState } from 'react';
-
-const SAMPLE_HUBS = [
-  { _id: '1', name: 'Ahmedabad Central Hub', city: 'Ahmedabad', isOperational: true },
-  { _id: '2', name: 'Surat Ring Road Hub', city: 'Surat', isOperational: true },
-];
+import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import api from '../services/api';
+import { useAuth } from '../context/AuthContext';
 
 export default function BookParcelPage() {
-  const [originHubId, setOriginHubId] = useState(SAMPLE_HUBS[0]._id);
+  const [hubs, setHubs] = useState([]);
+  const [loadingHubs, setLoadingHubs] = useState(true);
+  const [originHubId, setOriginHubId] = useState('');
   const [destinationCity, setDestinationCity] = useState('');
   const [weightKg, setWeightKg] = useState('1');
   const [serviceType, setServiceType] = useState('standard');
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
   const [bookedTrackingId, setBookedTrackingId] = useState('');
+  const { logout } = useAuth();
+  const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    async function loadHubs() {
+      try {
+        const res = await api.get('/hubs');
+        if (!active) return;
+        const list = res.data.hubs || [];
+        setHubs(list);
+        const firstOperational = list.find((h) => h.isOperational) || list[0];
+        if (firstOperational) setOriginHubId(firstOperational._id);
+      } catch {
+        if (active) setError('Unable to load hubs. Please try again.');
+      } finally {
+        if (active) setLoadingHubs(false);
+      }
+    }
+    loadHubs();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const numericWeight = Number(weightKg);
   const isValidWeight = !Number.isNaN(numericWeight) && numericWeight > 0;
@@ -18,21 +44,50 @@ export default function BookParcelPage() {
     ? Math.round((50 + 20 * numericWeight) * (serviceType === 'express' ? 1.5 : 1))
     : 0;
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    setBookedTrackingId(`SP${Date.now()}`);
+    setError('');
+    setBookedTrackingId('');
+    setSubmitting(true);
+    try {
+      const res = await api.post('/parcels', {
+        originHubId,
+        destinationCity,
+        weightKg: Number(weightKg),
+        serviceType,
+      });
+      setBookedTrackingId(res.data.parcel.trackingId);
+      setDestinationCity('');
+    } catch (err) {
+      if (err.response?.status === 401) {
+        logout();
+        navigate('/');
+        return;
+      }
+      setError(err.response?.data?.message || 'Failed to book parcel.');
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
     <div className="page-container">
       <h2>Book a Parcel</h2>
+      {loadingHubs && <p>Loading hubs...</p>}
+      {error && <p className="error-msg">{error}</p>}
+
       <form onSubmit={handleSubmit} className="form-card">
         <label>
           Origin Hub
-          <select value={originHubId} onChange={(e) => setOriginHubId(e.target.value)} required>
-            {SAMPLE_HUBS.map((hub) => (
+          <select
+            value={originHubId}
+            onChange={(e) => setOriginHubId(e.target.value)}
+            required
+            disabled={loadingHubs}
+          >
+            {hubs.map((hub) => (
               <option key={hub._id} value={hub._id}>
-                {hub.name} ({hub.city})
+                {hub.name} ({hub.city}){hub.isOperational ? '' : ' - Unavailable'}
               </option>
             ))}
           </select>
@@ -74,13 +129,15 @@ export default function BookParcelPage() {
           Estimated charge: <strong>₹{estimate}</strong>
         </div>
 
-        <button type="submit" className="btn-primary">
-          Book Parcel
+        <button type="submit" className="btn-primary" disabled={submitting || loadingHubs}>
+          {submitting ? 'Booking...' : 'Book Parcel'}
         </button>
       </form>
 
       {bookedTrackingId && (
-        <p className="success-msg">Parcel booked! Tracking ID: <strong>{bookedTrackingId}</strong></p>
+        <p className="success-msg">
+          Parcel booked! Tracking ID: <strong>{bookedTrackingId}</strong>
+        </p>
       )}
     </div>
   );
