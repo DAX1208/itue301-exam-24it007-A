@@ -2,8 +2,6 @@
 
 **Roll Number:** 24IT007  
 **Batch:** A  
-**Repository:** https://github.com/DAX1208/itue301-exam-24it007-A.git
-
 ---
 
 ## 1. Setup & Run Instructions
